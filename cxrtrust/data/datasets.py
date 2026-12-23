@@ -55,13 +55,36 @@ def apply_uncertainty_policy(values: np.ndarray, policy: str) -> Tuple[np.ndarra
     return values, mask
 
 
+# Demographic / acquisition columns kept for subgroup audits: source column -> common name.
+META_COLUMNS = {
+    "Sex": "sex", "Patient Gender": "sex", "Patient Sex": "sex", "Age": "age", "Patient Age": "age",
+    "AP/PA": "view", "View Position": "view",
+}  # fmt: skip
+
+
+def patient_metadata(df: pd.DataFrame) -> pd.DataFrame:
+    """Columns ``sex`` (``F`` / ``M``), ``age`` (years) and ``view``, as far as the CSV provides them."""
+    out = pd.DataFrame(index=df.index)
+    for source, name in META_COLUMNS.items():
+        if source in df and name not in out:
+            out[name] = df[source]
+    if "sex" in out:
+        initial = out["sex"].astype(str).str.strip().str[:1].str.upper()
+        out["sex"] = initial.where(initial.isin(["F", "M"]), "")
+    if "age" in out:  # some NIH releases write ages as "058Y"
+        out["age"] = pd.to_numeric(out["age"].astype(str).str.extract(r"(\d+)")[0], errors="coerce")
+    if "view" in out:
+        out["view"] = out["view"].fillna("").astype(str)
+    return out
+
+
 def load_chexpert_csv(csv_path: str, labels: Sequence[str], frontal_only: bool = True) -> pd.DataFrame:
     df = pd.read_csv(csv_path)
     if frontal_only and "Frontal/Lateral" in df:
         df = df[df["Frontal/Lateral"] == "Frontal"]
     # CheXpert-v1.0-small/train/patient00001/study1/view1_frontal.jpg -> patient00001
     df = df.assign(patient_id=df["Path"].str.extract(r"(patient\d+)")[0])
-    return df[["Path", "patient_id", *labels]].reset_index(drop=True)
+    return pd.concat([df[["Path", "patient_id", *labels]], patient_metadata(df)], axis=1).reset_index(drop=True)
 
 
 def load_nih_csv(csv_path: str, labels: Sequence[str]) -> pd.DataFrame:
@@ -70,7 +93,7 @@ def load_nih_csv(csv_path: str, labels: Sequence[str]) -> pd.DataFrame:
     out = pd.DataFrame({"Path": "images/" + df["Image Index"], "patient_id": df["Patient ID"].astype(str)})
     for lab in labels:
         out[lab] = findings.apply(lambda f, lab=lab: float(lab in f))
-    return out
+    return pd.concat([out, patient_metadata(df)], axis=1)
 
 
 def patient_split(
@@ -105,6 +128,8 @@ class ChestXrayDataset(Dataset):
         self.labels = list(labels)
         self.targets, self.masks = apply_uncertainty_policy(df[self.labels].to_numpy(), policy)
         self.transform = transform
+        keep = [c for c in ("patient_id", "sex", "age", "view") if c in df]
+        self.metadata = df[keep].reset_index(drop=True)  # row i describes sample i
 
     def __len__(self) -> int:
         return len(self.paths)
