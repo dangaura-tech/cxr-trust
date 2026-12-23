@@ -62,8 +62,11 @@ def main() -> None:
     print_report(report)
     if args.save_logits:
         Path(args.save_logits).parent.mkdir(parents=True, exist_ok=True)
+        # patient id, sex, age and view of the evaluated images, for tools/audit.py and tools/compare.py
+        info = loaders[args.split].dataset.metadata
+        meta = {f"meta_{c}": info[c].to_numpy(float if c == "age" else str) for c in info}
         np.savez_compressed(args.save_logits, val_logits=val_logits, val_targets=val_targets, logits=logits,
-                            targets=targets, labels=np.array(labels))  # fmt: skip
+                            targets=targets, labels=np.array(labels), **meta)  # fmt: skip
     if args.out:
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)
         Path(args.out).write_text(json.dumps(report, indent=2, default=lambda o: None))

@@ -122,6 +122,24 @@ python tools/zeroshot.py --config configs/chexpert_densenet121.yaml --out result
 Any config value can be overridden on the command line, e.g.
 `python tools/train.py --config configs/nih_densenet121.yaml model.backbone=convnext_tiny train.lr=5e-5`.
 
+### Subgroup audit and model comparison
+
+A good average can hide a group of patients for whom findings are missed more often, and a small
+AUROC difference may be noise. Two tools work on the logits saved in step 2, without a GPU:
+
+```bash
+# AUROC with 95 % DeLong intervals, miss / false-alarm rate and calibration bias per sex, age band and view
+python tools/audit.py --logits results/chexpert_dn121_logits.npz --by sex age view --out results/audit.csv
+
+# paired DeLong test per finding (Holm-corrected) + patient-level bootstrap of the macro difference
+python tools/compare.py --a results/model_a.npz --b results/model_b.npz
+```
+
+All groups share one operating threshold per finding, chosen on validation data. Groups with too
+few positives or negatives get no AUROC instead of an unreliable one. DeLong intervals treat images as
+independent; the bootstrap resamples whole patients. A gap is a reason to investigate, not proof
+of bias: severity, prevalence and label quality can differ between groups as well.
+
 ### Provided experiment configs
 
 | Config | Backbone | Loss | Uncertainty policy |
@@ -142,6 +160,8 @@ cxr-trust/
 │   ├── calibration.py   # temperature scaling, ECE, Brier, reliability curve
 │   ├── conformal.py     # Mondrian conformal sets, conformal FNR control
 │   ├── selective.py     # confidence scores, risk-coverage, AURC / E-AURC
+│   ├── statistics.py    # DeLong intervals and tests, Holm correction, patient-level bootstrap
+│   ├── subgroups.py     # under-diagnosis audit by sex, age and view position
 │   ├── ensemble.py      # deep ensembles, epistemic uncertainty, flip-free TTA
 │   ├── gradcam.py       # Grad-CAM and Grad-CAM++
 │   ├── faithfulness.py  # deletion / insertion, pointing game, NIH boxes
@@ -150,7 +170,7 @@ cxr-trust/
 │   ├── metrics.py       # per-class AUROC / AUPRC, F1-optimal thresholds
 │   └── engine.py        # trainer with EMA + AMP
 ├── configs/
-├── tools/               # train / evaluate / explain / faithfulness / zeroshot
+├── tools/               # train / evaluate / audit / compare / explain / faithfulness / zeroshot
 ├── scripts/
 └── tests/
 ```
@@ -176,6 +196,8 @@ cxr-trust/
 * Vovk et al., *Algorithmic Learning in a Random World*, 2005 · Angelopoulos et al., *Conformal Risk Control*, ICLR 2024.
 * Lakshminarayanan et al., *Simple and Scalable Predictive Uncertainty Estimation using Deep Ensembles*, NeurIPS 2017.
 * Geifman & El-Yaniv, *Selective Classification for Deep Neural Networks*, NeurIPS 2017.
+* DeLong et al., *Comparing the Areas under Two or More Correlated ROC Curves*, Biometrics 1988 · Sun & Xu, IEEE SPL 2014.
+* Seyyed-Kalantari et al., *Underdiagnosis Bias of AI Algorithms Applied to Chest Radiographs*, Nature Medicine 2021.
 * Petsiuk et al., *RISE: Randomized Input Sampling for Explanation*, BMVC 2018 · Zhang et al., *Top-down Neural Attention by Excitation Backprop*, IJCV 2018.
 * Radford et al., *CLIP*, ICML 2021 · Tiu et al., *CheXzero*, Nature BME 2022 · Zhang et al., *BiomedCLIP*, 2023.
 
